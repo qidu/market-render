@@ -189,11 +189,11 @@
             <li><strong>date:</strong> YYYY-MM-DD or YYYY/M/D, for example 2026-12-01 or 2026/12/3. An optional time is ignored.</li>
             <li><strong>side:</strong> Provider or Customer.</li>
             <li><strong>entity:</strong> provider or customer name.</li>
-            <li><strong>volume:</strong> positive number in v; blank defaults to 1000.</li>
+            <li><strong>volume:</strong> positive number in v; blank defaults to 1000. Ranges such as 1000~2000 or 1-200 use the maximum.</li>
             <li><strong>price:</strong> non-negative number in $/v; blank defaults to 1.00.</li>
             <li><strong>status:</strong> Contract (green) or Intent (orange).</li>
           </ul>
-          <p class="hint">Do not include currency symbols, thousands separators, or units in numeric cells.</p>
+          <p class="hint">Numeric prefixes and suffixes such as 1000v, v1000, $1.00, and 1.00$ are accepted. Thousands separators are not supported.</p>
         </details>
       </section>
 
@@ -359,6 +359,27 @@
       return `${match[1]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
 
+    const NUMBER_PATTERN = '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?';
+
+    function parseNumericCell(value) {
+      const text = String(value ?? '').trim();
+      const fullMatch = text.match(new RegExp(`^${NUMBER_PATTERN}$`));
+      if (fullMatch) return Number(fullMatch[0]);
+
+      const prefixMatch = text.match(new RegExp(`^${NUMBER_PATTERN}`));
+      if (prefixMatch && !/\d/.test(text.slice(prefixMatch[0].length))) return Number(prefixMatch[0]);
+      const suffixMatch = text.match(new RegExp(`${NUMBER_PATTERN}$`));
+      if (suffixMatch && !/\d/.test(text.slice(0, -suffixMatch[0].length))) return Number(suffixMatch[0]);
+      return NaN;
+    }
+
+    function parseVolumeCell(value) {
+      const text = String(value ?? '').trim();
+      const rangeMatch = text.match(new RegExp(`^(${NUMBER_PATTERN})\\s*(?:~|-)\\s*(${NUMBER_PATTERN})$`));
+      if (rangeMatch) return Math.max(Number(rangeMatch[1]), Number(rangeMatch[2]));
+      return parseNumericCell(text);
+    }
+
     function normalizeRow(record) {
       const rowNumber = record.__rowNumber;
       const date = String(record.date ?? '').trim();
@@ -368,8 +389,8 @@
       const entity = String(record.entity ?? '').trim();
       const volumeInput = String(record.volume ?? '').trim();
       const priceInput = String(record.price ?? '').trim();
-      const volume = volumeInput === '' ? 1000 : Number(volumeInput);
-      const price = priceInput === '' ? 1 : Number(priceInput);
+      const volume = volumeInput === '' ? 1000 : parseVolumeCell(volumeInput);
+      const price = priceInput === '' ? 1 : parseNumericCell(priceInput);
       const statusInput = String(record.status ?? '').trim().toLowerCase();
       const errors = [];
 

@@ -47,7 +47,7 @@ date,product,side,entity,volume,price,status
 2026-12-09,Tomatoes,Customer,Grocer Z,150,3.10,Intent
 ```
 
-Use plain numeric cells without currency symbols, thousands separators, or units. Every row must have all seven columns and valid values. If validation fails, the page reports the row number and keeps the previous valid dataset active.
+Blank volume and price cells use their defaults. Volume ranges separated by `~` or `-` use the maximum: `1000~2000` becomes `2000`, and `1-200` becomes `200`. Numeric prefixes and suffixes such as `1000v`, `v1000`, `$1.00`, and `1.00$` are also accepted. Thousands separators and ambiguous values with digits on both sides of other characters are not supported. Every row must have all seven columns. If validation fails, the page reports the row number and keeps the previous valid dataset active.
 
 ## Add or edit data
 
