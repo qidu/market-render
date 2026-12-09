@@ -186,7 +186,7 @@
           <summary>Required CSV format</summary>
           <code>date,product,side,entity,volume,price,status</code>
           <ul>
-            <li><strong>date:</strong> YYYY-MM-DD, for example 2026-12-01.</li>
+            <li><strong>date:</strong> YYYY-MM-DD or YYYY/M/D, for example 2026-12-01 or 2026/12/3. An optional time is ignored.</li>
             <li><strong>side:</strong> Provider or Customer.</li>
             <li><strong>entity:</strong> provider or customer name.</li>
             <li><strong>volume:</strong> positive number in v.</li>
@@ -348,19 +348,21 @@
       elements.uploadStatus.classList.toggle('error', isError);
     }
 
-    function isValidDate(value) {
-      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-      if (!match) return false;
+    function normalizeDate(value) {
+      const match = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T\s]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(value);
+      if (!match) return null;
       const year = Number(match[1]);
-      const month = Number(match[2]);
-      const day = Number(match[3]);
+      const month = Number(match[3]);
+      const day = Number(match[4]);
       const date = new Date(Date.UTC(year, month - 1, day));
-      return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+      if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+      return `${match[1]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
 
     function normalizeRow(record) {
       const rowNumber = record.__rowNumber;
       const date = String(record.date ?? '').trim();
+      const normalizedDate = normalizeDate(date);
       const product = String(record.product ?? '').trim();
       const sideInput = String(record.side ?? '').trim().toLowerCase();
       const entity = String(record.entity ?? '').trim();
@@ -371,7 +373,7 @@
       const statusInput = String(record.status ?? '').trim().toLowerCase();
       const errors = [];
 
-      if (!isValidDate(date)) errors.push(`row ${rowNumber}: date must be a real date in YYYY-MM-DD format`);
+      if (!normalizedDate) errors.push(`row ${rowNumber}: date must be a real date in YYYY-MM-DD or YYYY/M/D format, with an optional time`);
       if (!product) errors.push(`row ${rowNumber}: product is required`);
       if (!['provider', 'customer'].includes(sideInput)) errors.push(`row ${rowNumber}: side must be Provider or Customer`);
       if (!entity) errors.push(`row ${rowNumber}: entity is required`);
@@ -382,7 +384,7 @@
       return {
         errors,
         row: {
-          date,
+          date: normalizedDate,
           product,
           side: sideInput === 'provider' ? 'Provider' : 'Customer',
           entity,

@@ -29,7 +29,7 @@ date,product,side,entity,volume,price,status
 
 | Column | Required value |
 | --- | --- |
-| `date` | Real calendar date in `YYYY-MM-DD` format |
+| `date` | Real calendar date in `YYYY-MM-DD` or `YYYY/M/D` format. An optional trailing time is ignored, and the date is normalized to ISO format without timezone conversion |
 | `product` | Product name |
 | `side` | `Provider` or `Customer` (case-insensitive) |
 | `entity` | Provider or customer name |
