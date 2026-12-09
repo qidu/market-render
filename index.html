@@ -189,8 +189,8 @@
             <li><strong>date:</strong> YYYY-MM-DD or YYYY/M/D, for example 2026-12-01 or 2026/12/3. An optional time is ignored.</li>
             <li><strong>side:</strong> Provider or Customer.</li>
             <li><strong>entity:</strong> provider or customer name.</li>
-            <li><strong>volume:</strong> positive number in v.</li>
-            <li><strong>price:</strong> non-negative number in $/v.</li>
+            <li><strong>volume:</strong> positive number in v; blank defaults to 1000.</li>
+            <li><strong>price:</strong> non-negative number in $/v; blank defaults to 1.00.</li>
             <li><strong>status:</strong> Contract (green) or Intent (orange).</li>
           </ul>
           <p class="hint">Do not include currency symbols, thousands separators, or units in numeric cells.</p>
@@ -368,8 +368,8 @@
       const entity = String(record.entity ?? '').trim();
       const volumeInput = String(record.volume ?? '').trim();
       const priceInput = String(record.price ?? '').trim();
-      const volume = Number(volumeInput);
-      const price = Number(priceInput);
+      const volume = volumeInput === '' ? 1000 : Number(volumeInput);
+      const price = priceInput === '' ? 1 : Number(priceInput);
       const statusInput = String(record.status ?? '').trim().toLowerCase();
       const errors = [];
 
@@ -378,7 +378,7 @@
       if (!['provider', 'customer'].includes(sideInput)) errors.push(`row ${rowNumber}: side must be Provider or Customer`);
       if (!entity) errors.push(`row ${rowNumber}: entity is required`);
       if (!Number.isFinite(volume) || volume <= 0) errors.push(`row ${rowNumber}: volume must be greater than zero`);
-      if (!priceInput || !Number.isFinite(price) || price < 0) errors.push(`row ${rowNumber}: price must be zero or greater`);
+      if (!Number.isFinite(price) || price < 0) errors.push(`row ${rowNumber}: price must be zero or greater`);
       if (!['contract', 'intent'].includes(statusInput)) errors.push(`row ${rowNumber}: status must be Contract or Intent`);
 
       return {

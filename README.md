@@ -33,8 +33,8 @@ date,product,side,entity,volume,price,status
 | `product` | Product name |
 | `side` | `Provider` or `Customer` (case-insensitive) |
 | `entity` | Provider or customer name |
-| `volume` | Number greater than zero, in v |
-| `price` | Number zero or greater, in $/v |
+| `volume` | Number greater than zero, in v; blank defaults to `1000` |
+| `price` | Number zero or greater, in $/v; blank defaults to `1.00` |
 | `status` | `Contract` or `Intent` (case-insensitive) |
 
 Example:
