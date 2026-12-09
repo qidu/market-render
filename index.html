@@ -88,6 +88,7 @@
     .btn-secondary:hover { background: #f1f5f9; }
     .status { min-height: 20px; margin-top: 11px; color: #047857; font-size: 13px; }
     .status.error { color: #b91c1c; }
+    .status.warning { color: #a16207; }
     .format-details { margin-top: 14px; color: #475569; font-size: 13px; }
     .format-details summary { cursor: pointer; font-weight: 650; color: var(--ink); }
     .format-details code { display: block; margin: 10px 0; padding: 9px; overflow-x: auto; background: #f1f5f9; border-radius: 6px; font-size: 12px; }
@@ -189,7 +190,7 @@
             <li><strong>date:</strong> YYYY-MM-DD or YYYY/M/D, for example 2026-12-01 or 2026/12/3. An optional time is ignored.</li>
             <li><strong>side:</strong> Provider or Customer.</li>
             <li><strong>entity:</strong> provider or customer name.</li>
-            <li><strong>volume:</strong> positive number in v; blank defaults to 1000. Ranges such as 1000~2000 or 1-200 use the maximum.</li>
+            <li><strong>volume:</strong> positive number in v; blank defaults to 1000, and invalid values load as 1000 with a warning. Ranges such as 1000~2000, 1-200, or 100000~150000TPM use the maximum.</li>
             <li><strong>price:</strong> non-negative number in $/v; blank defaults to 1.00.</li>
             <li><strong>status:</strong> Contract (green) or Intent (orange).</li>
           </ul>
@@ -343,9 +344,10 @@
       'priceVolumeChart', 'dailyMarketChart', 'priceVolumeEmpty', 'dailyMarketEmpty'
     ].map(id => [id, document.getElementById(id)]));
 
-    function setStatus(message, isError = false) {
+    function setStatus(message, isError = false, isWarning = false) {
       elements.uploadStatus.textContent = message;
       elements.uploadStatus.classList.toggle('error', isError);
+      elements.uploadStatus.classList.toggle('warning', isWarning);
     }
 
     function normalizeDate(value) {
@@ -375,7 +377,7 @@
 
     function parseVolumeCell(value) {
       const text = String(value ?? '').trim();
-      const rangeMatch = text.match(new RegExp(`^(${NUMBER_PATTERN})\\s*(?:~|-)\\s*(${NUMBER_PATTERN})$`));
+      const rangeMatch = text.match(new RegExp(`^[^\\d+\\-.]*(${NUMBER_PATTERN})\\s*(?:~|-)\\s*(${NUMBER_PATTERN})[^\\d]*$`));
       if (rangeMatch) return Math.max(Number(rangeMatch[1]), Number(rangeMatch[2]));
       return parseNumericCell(text);
     }
@@ -393,23 +395,25 @@
       const price = priceInput === '' ? 1 : parseNumericCell(priceInput);
       const statusInput = String(record.status ?? '').trim().toLowerCase();
       const errors = [];
+      const warnings = [];
 
       if (!normalizedDate) errors.push(`row ${rowNumber}: date must be a real date in YYYY-MM-DD or YYYY/M/D format, with an optional time`);
       if (!product) errors.push(`row ${rowNumber}: product is required`);
       if (!['provider', 'customer'].includes(sideInput)) errors.push(`row ${rowNumber}: side must be Provider or Customer`);
       if (!entity) errors.push(`row ${rowNumber}: entity is required`);
-      if (!Number.isFinite(volume) || volume <= 0) errors.push(`row ${rowNumber}: volume must be greater than zero`);
+      if (!Number.isFinite(volume) || volume <= 0) warnings.push(`row ${rowNumber}: volume must be greater than zero; defaulted to 1000`);
       if (!Number.isFinite(price) || price < 0) errors.push(`row ${rowNumber}: price must be zero or greater`);
       if (!['contract', 'intent'].includes(statusInput)) errors.push(`row ${rowNumber}: status must be Contract or Intent`);
 
       return {
         errors,
+        warnings,
         row: {
           date: normalizedDate,
           product,
           side: sideInput === 'provider' ? 'Provider' : 'Customer',
           entity,
-          volume,
+          volume: Number.isFinite(volume) && volume > 0 ? volume : 1000,
           price,
           status: statusInput === 'contract' ? 'Contract' : 'Intent'
         }
@@ -458,7 +462,11 @@
       clearFilters();
       const dates = rawRows.map(row => row.date).sort();
       const products = new Set(rawRows.map(row => row.product)).size;
-      setStatus(`Loaded ${sourceLabel}: ${rawRows.length} records, ${products} products, ${dates[0]} to ${dates[dates.length - 1]}.`);
+      const summary = `Loaded ${sourceLabel}: ${rawRows.length} records, ${products} products, ${dates[0]} to ${dates[dates.length - 1]}.`;
+      const warnings = normalized.flatMap(item => item.warnings);
+      const warningSuffix = warnings.length > 4 ? ` (and ${warnings.length - 4} more)` : '';
+      const warning = warnings.length ? ` Warnings: ${warnings.slice(0, 4).join('; ')}${warningSuffix}.` : '';
+      setStatus(`${summary}${warning}`, false, warnings.length > 0);
     }
 
     function renderPreviewTable() {
