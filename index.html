@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Market Prices & Volumes</title>
+  <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://unpkg.com/chart.js@4.4.7/dist/chart.umd.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172033;
+      --muted: #64748b;
+      --line: #dbe3ed;
+      --surface: #ffffff;
+      --background: #f4f7fb;
+      --contract: #16a34a;
+      --contract-provider: #4ade80;
+      --contract-customer: #16a34a;
+      --intent: #f59e0b;
+      --intent-provider: #facc15;
+      --intent-customer: #f59e0b;
+      --provider: #2563eb;
+      --customer: #7c3aed;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px;
+      background: var(--background);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.45;
+    }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
+    .upload-zone:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+    h1 { margin: 0 0 6px; font-size: clamp(24px, 4vw, 32px); }
+    h2 { margin: 0; font-size: 18px; }
+    h3 { margin: 0 0 12px; font-size: 15px; }
+    p { margin: 0; }
+    .subtitle, .hint { color: var(--muted); }
+    .subtitle { margin-bottom: 22px; }
+    .page { max-width: 1440px; margin: 0 auto; }
+    .panel, .card {
+      background: var(--surface);
+      border: 1px solid #e7edf4;
+      border-radius: 14px;
+      box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05);
+    }
+    .panel { padding: 20px; margin-bottom: 18px; }
+    .data-panel {
+      display: grid;
+      grid-template-columns: minmax(280px, 0.85fr) minmax(420px, 1.4fr);
+      gap: 24px;
+    }
+    .upload-zone {
+      display: flex;
+      min-height: 145px;
+      margin-top: 12px;
+      padding: 20px;
+      border: 2px dashed #9aabc0;
+      border-radius: 12px;
+      background: #f8fafc;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 7px;
+      text-align: center;
+      transition: border-color 150ms, background 150ms;
+    }
+    .upload-zone:hover, .upload-zone.dragover { border-color: var(--provider); background: #eff6ff; }
+    .upload-zone span { color: var(--muted); font-size: 13px; }
+    .upload-zone input { display: none; }
+    .button-row { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 12px; }
+    .btn {
+      padding: 8px 13px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .btn-primary { background: var(--provider); color: white; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-secondary { border-color: var(--line); background: white; color: #334155; }
+    .btn-secondary:hover { background: #f1f5f9; }
+    .status { min-height: 20px; margin-top: 11px; color: #047857; font-size: 13px; }
+    .status.error { color: #b91c1c; }
+    .format-details { margin-top: 14px; color: #475569; font-size: 13px; }
+    .format-details summary { cursor: pointer; font-weight: 650; color: var(--ink); }
+    .format-details code { display: block; margin: 10px 0; padding: 9px; overflow-x: auto; background: #f1f5f9; border-radius: 6px; font-size: 12px; }
+    .format-details ul { margin: 8px 0 0; padding-left: 19px; }
+    .format-details li + li { margin-top: 4px; }
+    .data-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .data-heading h3 { margin: 0; }
+    .tabs { display: flex; gap: 5px; }
+    .tab { padding: 5px 9px; border: 0; border-radius: 6px; background: #eef2f7; color: #475569; font-size: 12px; }
+    .tab.active { background: #172033; color: white; }
+    .table-wrapper { max-height: 295px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; }
+    table { width: 100%; border-collapse: collapse; white-space: nowrap; text-align: left; font-size: 12px; }
+    th { position: sticky; top: 0; z-index: 1; padding: 8px 10px; background: #f8fafc; color: #475569; border-bottom: 1px solid var(--line); }
+    td { padding: 7px 10px; border-bottom: 1px solid #edf2f7; }
+    .pill { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 650; }
+    .contract { background: #dcfce7; color: #166534; }
+    .intent { background: #fef3c7; color: #92400e; }
+    .csv-editor { display: block; width: 100%; height: 255px; padding: 11px; border: 1px solid #b9c6d6; border-radius: 9px; resize: vertical; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .editor-actions { margin-top: 8px; text-align: right; }
+    .hidden { display: none !important; }
+
+    .filter-panel { display: flex; align-items: end; flex-wrap: wrap; gap: 13px; }
+    .filter-title { margin-right: auto; align-self: center; }
+    .filter-title p { color: var(--muted); font-size: 12px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { color: #475569; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.035em; }
+    select, input[type="date"] { min-height: 36px; padding: 6px 9px; border: 1px solid #b9c6d6; border-radius: 7px; background: white; color: var(--ink); font-size: 13px; }
+    #entityFilter { max-width: 220px; }
+    .filter-error { width: 100%; color: #b91c1c; font-size: 13px; }
+    .filter-error:empty { display: none; }
+
+    .chart-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    .card { min-width: 0; padding: 20px; }
+    .card-header { min-height: 67px; margin-bottom: 10px; }
+    .card-header p { margin-top: 5px; color: var(--muted); font-size: 13px; }
+    .chart-container { position: relative; height: 390px; }
+    .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; }
+    .legend-note { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; color: #475569; font-size: 12px; }
+    .legend-note span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; }
+    .contract-dot { background: var(--contract); }
+    .contract-provider-dot { background: var(--contract-provider); }
+    .contract-customer-dot { background: var(--contract-customer); }
+    .intent-dot { background: var(--intent); }
+    .point-legend .intent-dot { width: 7px; height: 7px; background: white; border: 2px solid var(--intent); }
+    .point-legend .intent-provider-dot { border-color: var(--intent-provider); }
+    .point-legend .intent-customer-dot { border-color: var(--intent-customer); }
+    .month-navigation { display: flex; align-items: center; justify-content: center; gap: 24px; padding-top: 14px; padding-bottom: 14px; }
+    .month-navigation > div { min-width: 190px; text-align: center; }
+    .month-navigation strong { display: block; font-size: 17px; }
+    .month-navigation span { display: block; color: var(--muted); font-size: 12px; }
+    .month-navigation button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    @media (max-width: 1000px) {
+      .data-panel, .chart-grid { grid-template-columns: 1fr; }
+      .card-header { min-height: auto; }
+    }
+    @media (max-width: 600px) {
+      body { padding: 15px; }
+      .panel, .card { padding: 15px; }
+      .data-panel { display: block; }
+      .data-panel > section + section { margin-top: 22px; }
+      .filter-title { width: 100%; }
+      .field { flex: 1 1 135px; }
+      .field select, .field input { width: 100%; }
+      #entityFilter { max-width: none; }
+      .month-navigation { gap: 8px; }
+      .month-navigation > div { min-width: 135px; }
+      .month-navigation .btn { padding: 8px 9px; }
+      .chart-container { height: 340px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header>
+      <h1>Market Prices &amp; Volumes</h1>
+      <p class="subtitle">Compare products, providers, and customers across confirmed contracts and pending intents.</p>
+    </header>
+
+    <div class="panel data-panel">
+      <section aria-labelledby="uploadHeading">
+        <h2 id="uploadHeading">1. Add your data</h2>
+        <div class="upload-zone" id="dropZone" role="button" tabindex="0" aria-label="Upload a CSV file" aria-controls="csvFileInput">
+          <strong>Drop a CSV file here</strong>
+          <span>or choose a file from your computer</span>
+          <button type="button" class="btn btn-primary" id="chooseFileBtn">Choose CSV file</button>
+          <input type="file" id="csvFileInput" accept=".csv,text/csv">
+        </div>
+        <div class="button-row">
+          <button type="button" class="btn btn-secondary" id="downloadTemplateBtn">Download CSV template</button>
+          <button type="button" class="btn btn-secondary" id="resetSampleBtn">Load example data</button>
+        </div>
+        <p class="status" id="uploadStatus" role="status" aria-live="polite"></p>
+        <details class="format-details">
+          <summary>Required CSV format</summary>
+          <code>date,product,side,entity,volume,price,status</code>
+          <ul>
+            <li><strong>date:</strong> YYYY-MM-DD, for example 2026-12-01.</li>
+            <li><strong>side:</strong> Provider or Customer.</li>
+            <li><strong>entity:</strong> provider or customer name.</li>
+            <li><strong>volume:</strong> positive number in v.</li>
+            <li><strong>price:</strong> non-negative number in $/v.</li>
+            <li><strong>status:</strong> Contract (green) or Intent (orange).</li>
+          </ul>
+          <p class="hint">Do not include currency symbols, thousands separators, or units in numeric cells.</p>
+        </details>
+      </section>
+
+      <section aria-labelledby="previewHeading">
+        <div class="data-heading">
+          <h3 id="previewHeading">2. Review the active data</h3>
+          <div class="tabs" role="tablist" aria-label="Data view">
+            <button type="button" class="tab active" id="tableTabBtn" role="tab" aria-selected="true" aria-controls="tableView">Table</button>
+            <button type="button" class="tab" id="rawTabBtn" role="tab" aria-selected="false" aria-controls="rawView">Edit CSV</button>
+          </div>
+        </div>
+        <div id="tableView" class="table-wrapper" role="tabpanel" aria-labelledby="tableTabBtn">
+          <table>
+            <thead>
+              <tr><th>Date</th><th>Product</th><th>Side</th><th>Entity</th><th>Volume (v)</th><th>Price ($/v)</th><th>Status</th></tr>
+            </thead>
+            <tbody id="previewTableBody"></tbody>
+          </table>
+        </div>
+        <div id="rawView" class="hidden" role="tabpanel" aria-labelledby="rawTabBtn">
+          <label for="rawCsvTextarea" class="hidden">CSV data</label>
+          <textarea id="rawCsvTextarea" class="csv-editor" spellcheck="false"></textarea>
+          <div class="editor-actions"><button type="button" class="btn btn-primary" id="applyRawCsvBtn">Validate &amp; update charts</button></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel filter-panel" aria-labelledby="filterHeading">
+      <div class="filter-title">
+        <h2 id="filterHeading">Chart filters</h2>
+        <p>Filters apply to both charts.</p>
+      </div>
+      <div class="field"><label for="productFilter">Product</label><select id="productFilter"><option value="ALL">All products</option></select></div>
+      <div class="field"><label for="entityFilter">Provider / customer</label><select id="entityFilter"><option value="ALL">All participants</option></select></div>
+      <div class="field"><label for="statusFilter">Status</label><select id="statusFilter"><option value="ALL">Contracts + intents</option><option value="Contract">Contracts only</option><option value="Intent">Intents only</option></select></div>
+      <div class="field"><label for="startDateFilter">From date</label><input type="date" id="startDateFilter"></div>
+      <div class="field"><label for="endDateFilter">To date</label><input type="date" id="endDateFilter"></div>
+      <button type="button" class="btn btn-secondary" id="clearFiltersBtn">Clear filters</button>
+      <p class="filter-error" id="filterError" role="alert"></p>
+    </section>
+
+    <section class="panel month-navigation hidden" id="monthNavigation" aria-label="Month navigation">
+      <button type="button" class="btn btn-secondary" id="prevMonthBtn">&larr; Previous month</button>
+      <div><strong id="monthLabel" aria-live="polite"></strong><span>Displayed in both charts</span></div>
+      <button type="button" class="btn btn-secondary" id="nextMonthBtn">Next month &rarr;</button>
+    </section>
+
+    <section class="chart-grid" aria-label="Market charts">
+      <article class="card">
+        <div class="card-header">
+          <h2>Price vs. volume by participant</h2>
+          <p>Each point is one CSV record. Circles are providers; rectangles are customers. Intent markers are hollow. Hover for details.</p>
+        </div>
+        <div class="chart-container">
+          <canvas id="priceVolumeChart" aria-label="Scatter chart of participant price and volume" role="img"></canvas>
+          <p class="chart-empty hidden" id="priceVolumeEmpty">No records match the selected filters.</p>
+        </div>
+        <div class="legend-note point-legend" aria-hidden="true"><span><i class="dot contract-provider-dot"></i>Provider contract</span><span><i class="dot contract-customer-dot"></i>Customer contract</span><span><i class="dot intent-dot intent-provider-dot"></i>Provider intent</span><span><i class="dot intent-dot intent-customer-dot"></i>Customer intent</span></div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <h2>Daily volume &amp; weighted average price</h2>
+          <p>Bars show total contract/intent volume. Lines show volume-weighted provider and customer prices for each date.</p>
+        </div>
+        <div class="chart-container">
+          <canvas id="dailyMarketChart" aria-label="Daily volumes and weighted average prices" role="img"></canvas>
+          <p class="chart-empty hidden" id="dailyMarketEmpty">No records match the selected filters.</p>
+        </div>
+        <div class="legend-note" aria-hidden="true"><span><i class="dot contract-dot"></i>Contract volume</span><span><i class="dot intent-dot"></i>Intent volume</span></div>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    const sampleCSV = `date,product,side,entity,volume,price,status
+2026-11-10,Tomatoes,Provider,Farm A,450,1.30,Contract
+2026-11-10,Tomatoes,Provider,Farm C,200,1.60,Intent
+2026-11-10,Tomatoes,Customer,Supermarket X,500,2.50,Contract
+2026-11-10,Tomatoes,Customer,Grocer Z,150,3.10,Intent
+2026-11-14,Carrots,Provider,Farm A,600,0.75,Contract
+2026-11-14,Carrots,Provider,Farm D,200,0.85,Intent
+2026-11-14,Carrots,Customer,Supermarket X,550,1.55,Contract
+2026-11-14,Carrots,Customer,Restaurant Y,210,1.75,Intent
+2026-11-18,Potatoes,Provider,Farm B,1000,0.55,Contract
+2026-11-18,Potatoes,Provider,Farm D,500,0.65,Contract
+2026-11-18,Potatoes,Customer,Supermarket X,900,1.25,Contract
+2026-11-18,Potatoes,Customer,Restaurant Y,550,1.40,Intent
+2026-11-22,Spinach,Provider,Farm C,250,2.00,Contract
+2026-11-22,Spinach,Provider,Farm E,150,2.25,Intent
+2026-11-22,Spinach,Customer,Restaurant Y,220,4.10,Contract
+2026-11-22,Spinach,Customer,Grocer Z,120,4.40,Intent
+2026-11-26,Tomatoes,Provider,Farm B,420,1.42,Contract
+2026-11-26,Tomatoes,Provider,Farm C,240,1.66,Intent
+2026-11-26,Tomatoes,Customer,Supermarket X,460,2.62,Contract
+2026-11-26,Tomatoes,Customer,Restaurant Y,190,3.00,Intent
+2026-11-30,Carrots,Provider,Farm D,330,0.82,Contract
+2026-11-30,Carrots,Provider,Farm A,280,0.78,Intent
+2026-11-30,Carrots,Customer,Grocer Z,310,1.68,Contract
+2026-11-30,Carrots,Customer,Supermarket X,400,1.58,Intent
+2026-12-01,Potatoes,Provider,Farm B,800,0.58,Contract
+2026-12-01,Potatoes,Provider,Farm D,420,0.68,Intent
+2026-12-01,Potatoes,Customer,Supermarket X,760,1.30,Contract
+2026-12-01,Potatoes,Customer,Restaurant Y,400,1.45,Intent
+2026-12-03,Spinach,Provider,Farm C,280,2.05,Contract
+2026-12-03,Spinach,Provider,Farm E,170,2.30,Intent
+2026-12-03,Spinach,Customer,Restaurant Y,260,4.00,Contract
+2026-12-03,Spinach,Customer,Grocer Z,140,4.35,Intent
+2026-12-04,Tomatoes,Provider,Farm A,380,1.36,Contract
+2026-12-04,Tomatoes,Provider,Farm C,180,1.58,Intent
+2026-12-04,Tomatoes,Customer,Supermarket X,420,2.58,Contract
+2026-12-04,Tomatoes,Customer,Grocer Z,160,3.02,Intent
+2026-12-05,Carrots,Provider,Farm D,300,0.80,Contract
+2026-12-05,Carrots,Provider,Farm A,350,0.77,Intent
+2026-12-05,Carrots,Customer,Supermarket X,340,1.62,Contract
+2026-12-05,Carrots,Customer,Grocer Z,180,1.80,Intent
+2026-12-07,Potatoes,Provider,Farm B,950,0.57,Contract
+2026-12-07,Potatoes,Provider,Farm D,460,0.66,Intent
+2026-12-07,Potatoes,Customer,Supermarket X,880,1.28,Contract
+2026-12-07,Potatoes,Customer,Restaurant Y,480,1.42,Intent
+2026-12-09,Tomatoes,Provider,Farm A,410,1.34,Contract
+2026-12-09,Tomatoes,Provider,Farm C,210,1.61,Intent
+2026-12-09,Tomatoes,Customer,Supermarket X,470,2.55,Contract
+2026-12-09,Tomatoes,Customer,Grocer Z,170,3.08,Intent`;
+
+    const CONTRACT_COLOR = '#16a34a';
+    const CONTRACT_PROVIDER_COLOR = '#4ade80';
+    const CONTRACT_CUSTOMER_COLOR = '#16a34a';
+    const INTENT_COLOR = '#f59e0b';
+    const INTENT_PROVIDER_COLOR = '#facc15';
+    const INTENT_CUSTOMER_COLOR = '#f59e0b';
+    const PROVIDER_COLOR = '#2563eb';
+    const CUSTOMER_COLOR = '#7c3aed';
+    const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+    const currencyFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 });
+    const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    let rawRows = [];
+    let charts = {};
+    let activeMonth = null;
+
+    const elements = Object.fromEntries([
+      'dropZone', 'csvFileInput', 'chooseFileBtn', 'downloadTemplateBtn', 'resetSampleBtn',
+      'uploadStatus', 'previewTableBody', 'rawCsvTextarea', 'tableTabBtn', 'rawTabBtn',
+      'tableView', 'rawView', 'applyRawCsvBtn', 'productFilter', 'entityFilter',
+      'statusFilter', 'startDateFilter', 'endDateFilter', 'clearFiltersBtn', 'filterError',
+      'monthNavigation', 'monthLabel', 'prevMonthBtn', 'nextMonthBtn',
+      'priceVolumeChart', 'dailyMarketChart', 'priceVolumeEmpty', 'dailyMarketEmpty'
+    ].map(id => [id, document.getElementById(id)]));
+
+    function setStatus(message, isError = false) {
+      elements.uploadStatus.textContent = message;
+      elements.uploadStatus.classList.toggle('error', isError);
+    }
+
+    function isValidDate(value) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+      if (!match) return false;
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const date = new Date(Date.UTC(year, month - 1, day));
+      return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+    }
+
+    function normalizeRow(record) {
+      const rowNumber = record.__rowNumber;
+      const date = String(record.date ?? '').trim();
+      const product = String(record.product ?? '').trim();
+      const sideInput = String(record.side ?? '').trim().toLowerCase();
+      const entity = String(record.entity ?? '').trim();
+      const volumeInput = String(record.volume ?? '').trim();
+      const priceInput = String(record.price ?? '').trim();
+      const volume = Number(volumeInput);
+      const price = Number(priceInput);
+      const statusInput = String(record.status ?? '').trim().toLowerCase();
+      const errors = [];
+
+      if (!isValidDate(date)) errors.push(`row ${rowNumber}: date must be a real date in YYYY-MM-DD format`);
+      if (!product) errors.push(`row ${rowNumber}: product is required`);
+      if (!['provider', 'customer'].includes(sideInput)) errors.push(`row ${rowNumber}: side must be Provider or Customer`);
+      if (!entity) errors.push(`row ${rowNumber}: entity is required`);
+      if (!Number.isFinite(volume) || volume <= 0) errors.push(`row ${rowNumber}: volume must be greater than zero`);
+      if (!priceInput || !Number.isFinite(price) || price < 0) errors.push(`row ${rowNumber}: price must be zero or greater`);
+      if (!['contract', 'intent'].includes(statusInput)) errors.push(`row ${rowNumber}: status must be Contract or Intent`);
+
+      return {
+        errors,
+        row: {
+          date,
+          product,
+          side: sideInput === 'provider' ? 'Provider' : 'Customer',
+          entity,
+          volume,
+          price,
+          status: statusInput === 'contract' ? 'Contract' : 'Intent'
+        }
+      };
+    }
+
+    function loadCSVText(csvText, sourceLabel) {
+      if (typeof Papa === 'undefined' || typeof Chart === 'undefined') {
+        setStatus('The chart libraries could not be loaded. Check your internet connection and reload the page.', true);
+        return;
+      }
+
+      const results = Papa.parse(csvText, { header: true, skipEmptyLines: 'greedy' });
+      const headers = (results.meta.fields || []).map(header => header.trim().toLowerCase());
+      const requiredHeaders = ['date', 'product', 'side', 'entity', 'volume', 'price', 'status'];
+      const missingHeaders = requiredHeaders.filter(header => !headers.includes(header));
+      if (missingHeaders.length) {
+        setStatus(`Data not loaded. Missing column${missingHeaders.length > 1 ? 's' : ''}: ${missingHeaders.join(', ')}.`, true);
+        return;
+      }
+      if (results.errors.length) {
+        setStatus(`Data not loaded. CSV error on row ${results.errors[0].row + 2}: ${results.errors[0].message}`, true);
+        return;
+      }
+
+      const normalized = results.data.map((record, index) => {
+        const normalizedRecord = Object.fromEntries(Object.entries(record).map(([key, value]) => [key.trim().toLowerCase(), value]));
+        normalizedRecord.__rowNumber = index + 2;
+        return normalizeRow(normalizedRecord);
+      });
+      const errors = normalized.flatMap(item => item.errors);
+      if (errors.length) {
+        const suffix = errors.length > 4 ? ` (and ${errors.length - 4} more)` : '';
+        setStatus(`Data not loaded. ${errors.slice(0, 4).join('; ')}${suffix}.`, true);
+        return;
+      }
+      if (!normalized.length) {
+        setStatus('Data not loaded. The CSV must contain at least one data row.', true);
+        return;
+      }
+
+      rawRows = normalized.map(item => item.row);
+      elements.rawCsvTextarea.value = csvText.trim();
+      renderPreviewTable();
+      populateFilters();
+      clearFilters();
+      const dates = rawRows.map(row => row.date).sort();
+      const products = new Set(rawRows.map(row => row.product)).size;
+      setStatus(`Loaded ${sourceLabel}: ${rawRows.length} records, ${products} products, ${dates[0]} to ${dates[dates.length - 1]}.`);
+    }
+
+    function renderPreviewTable() {
+      const fragment = document.createDocumentFragment();
+      rawRows.forEach(row => {
+        const tr = document.createElement('tr');
+        [row.date, row.product, row.side, row.entity, numberFormat.format(row.volume), currencyFormat.format(row.price)].forEach(value => {
+          const td = document.createElement('td');
+          td.textContent = value;
+          tr.appendChild(td);
+        });
+        const statusCell = document.createElement('td');
+        const pill = document.createElement('span');
+        pill.className = `pill ${row.status.toLowerCase()}`;
+        pill.textContent = row.status;
+        statusCell.appendChild(pill);
+        tr.appendChild(statusCell);
+        fragment.appendChild(tr);
+      });
+      elements.previewTableBody.replaceChildren(fragment);
+    }
+
+    function populateFilters() {
+      const products = [...new Set(rawRows.map(row => row.product))].sort((a, b) => a.localeCompare(b));
+      elements.productFilter.replaceChildren(new Option('All products', 'ALL'));
+      products.forEach(product => elements.productFilter.add(new Option(product, product)));
+
+      const participants = new Map();
+      rawRows.forEach(row => {
+        if (!participants.has(row.side)) participants.set(row.side, new Set());
+        participants.get(row.side).add(row.entity);
+      });
+      elements.entityFilter.replaceChildren(new Option('All participants', 'ALL'));
+      ['Provider', 'Customer'].forEach(side => {
+        if (!participants.has(side)) return;
+        const group = document.createElement('optgroup');
+        group.label = side === 'Provider' ? 'Providers' : 'Customers';
+        [...participants.get(side)].sort((a, b) => a.localeCompare(b)).forEach(entity => {
+          group.appendChild(new Option(entity, `${side}|${entity}`));
+        });
+        elements.entityFilter.appendChild(group);
+      });
+
+      const dates = rawRows.map(row => row.date).sort();
+      [elements.startDateFilter, elements.endDateFilter].forEach(input => {
+        input.min = dates[0];
+        input.max = dates[dates.length - 1];
+      });
+    }
+
+    function clearFilters() {
+      elements.productFilter.value = 'ALL';
+      elements.entityFilter.value = 'ALL';
+      elements.statusFilter.value = 'ALL';
+      elements.startDateFilter.value = '';
+      elements.endDateFilter.value = '';
+      elements.filterError.textContent = '';
+      activeMonth = null;
+      renderAllCharts();
+    }
+
+    function getFilteredRows() {
+      const product = elements.productFilter.value;
+      const participant = elements.entityFilter.value;
+      const status = elements.statusFilter.value;
+      const startDate = elements.startDateFilter.value;
+      const endDate = elements.endDateFilter.value;
+      const invalidRange = startDate && endDate && startDate > endDate;
+      elements.filterError.textContent = invalidRange ? 'The “from” date must be on or before the “to” date.' : '';
+      if (invalidRange) return [];
+
+      return rawRows.filter(row =>
+        (product === 'ALL' || row.product === product) &&
+        (participant === 'ALL' || `${row.side}|${row.entity}` === participant) &&
+        (status === 'ALL' || row.status === status) &&
+        (!startDate || row.date >= startDate) &&
+        (!endDate || row.date <= endDate)
+      );
+    }
+
+    function shiftMonth(monthKey, offset) {
+      const [year, month] = monthKey.split('-').map(Number);
+      return new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 7);
+    }
+
+    function updateMonthNavigation(rows) {
+      const months = [...new Set(rows.map(row => row.date.slice(0, 7)))].sort();
+      if (months.length <= 1) {
+        activeMonth = null;
+        elements.monthNavigation.classList.add('hidden');
+        return;
+      }
+
+      const firstMonth = months[0];
+      const lastMonth = months[months.length - 1];
+      if (!activeMonth || activeMonth < firstMonth || activeMonth > lastMonth) activeMonth = lastMonth;
+      elements.monthNavigation.classList.remove('hidden');
+      elements.monthLabel.textContent = monthFormat.format(new Date(`${activeMonth}-01T00:00:00Z`));
+      elements.prevMonthBtn.disabled = activeMonth === firstMonth;
+      elements.nextMonthBtn.disabled = activeMonth === lastMonth;
+    }
+
+    function changeMonth(offset) {
+      if (!activeMonth) return;
+      activeMonth = shiftMonth(activeMonth, offset);
+      renderAllCharts();
+    }
+
+    function destroyChart(id) {
+      if (charts[id]) {
+        charts[id].destroy();
+        delete charts[id];
+      }
+    }
+
+    function weightedAverage(rows) {
+      const volume = rows.reduce((sum, row) => sum + row.volume, 0);
+      return volume ? rows.reduce((sum, row) => sum + row.price * row.volume, 0) / volume : null;
+    }
+
+    function sumVolume(rows) {
+      return rows.reduce((sum, row) => sum + row.volume, 0);
+    }
+
+    function renderAllCharts() {
+      destroyChart('priceVolumeChart');
+      destroyChart('dailyMarketChart');
+      if (typeof Chart === 'undefined') return;
+      const filteredRows = getFilteredRows();
+      updateMonthNavigation(filteredRows);
+      const rows = activeMonth ? filteredRows.filter(row => row.date.startsWith(activeMonth)) : filteredRows;
+      const hasRows = rows.length > 0;
+      elements.priceVolumeChart.classList.toggle('hidden', !hasRows);
+      elements.dailyMarketChart.classList.toggle('hidden', !hasRows);
+      elements.priceVolumeEmpty.classList.toggle('hidden', hasRows);
+      elements.dailyMarketEmpty.classList.toggle('hidden', hasRows);
+      if (!hasRows) return;
+      renderPriceVolumeChart(rows);
+      renderDailyMarketChart(rows);
+    }
+
+    function renderPriceVolumeChart(rows) {
+      const groups = [
+        { side: 'Provider', status: 'Contract', color: CONTRACT_PROVIDER_COLOR, shape: 'circle' },
+        { side: 'Provider', status: 'Intent', color: INTENT_PROVIDER_COLOR, shape: 'circle' },
+        { side: 'Customer', status: 'Contract', color: CONTRACT_CUSTOMER_COLOR, shape: 'rect' },
+        { side: 'Customer', status: 'Intent', color: INTENT_CUSTOMER_COLOR, shape: 'rect' }
+      ];
+      const datasets = groups.map(group => ({
+        label: `${group.side}s · ${group.status}s`,
+        data: rows.filter(row => row.side === group.side && row.status === group.status).map(row => ({
+          x: row.volume,
+          y: row.price,
+          date: row.date,
+          product: row.product,
+          entity: row.entity,
+          side: row.side,
+          status: row.status
+        })),
+        backgroundColor: group.status === 'Intent' ? '#ffffff' : group.color,
+        borderColor: group.color,
+        borderWidth: 2,
+        pointStyle: group.shape,
+        pointRadius: 7,
+        pointHoverRadius: 10
+      })).filter(dataset => dataset.data.length);
+
+      charts.priceVolumeChart = new Chart(elements.priceVolumeChart, {
+        type: 'scatter',
+        data: { datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'nearest', intersect: true },
+          plugins: {
+            legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 9 } },
+            tooltip: {
+              callbacks: {
+                title: items => `${items[0].raw.product} · ${items[0].raw.entity}`,
+                label: context => [
+                  `${context.raw.side} · ${context.raw.status} · ${context.raw.date}`,
+                  `${numberFormat.format(context.raw.x)} v at ${currencyFormat.format(context.raw.y)}/v`
+                ]
+              }
+            }
+          },
+          scales: {
+            x: { beginAtZero: true, title: { display: true, text: 'Volume (v)' } },
+            y: { beginAtZero: true, title: { display: true, text: 'Price ($/v)' }, ticks: { callback: value => `$${value}` } }
+          }
+        }
+      });
+    }
+
+    function renderDailyMarketChart(rows) {
+      const dates = [...new Set(rows.map(row => row.date))].sort();
+      const rowsForDate = date => rows.filter(row => row.date === date);
+      const volumeByStatus = (date, status) => sumVolume(rowsForDate(date).filter(row => row.status === status));
+      const priceBySide = (date, side) => weightedAverage(rowsForDate(date).filter(row => row.side === side));
+
+      charts.dailyMarketChart = new Chart(elements.dailyMarketChart, {
+        data: {
+          labels: dates,
+          datasets: [
+            { type: 'bar', label: 'Contract volume (v)', data: dates.map(date => volumeByStatus(date, 'Contract')), backgroundColor: CONTRACT_COLOR, stack: 'volume', yAxisID: 'volume', order: 2 },
+            { type: 'bar', label: 'Intent volume (v)', data: dates.map(date => volumeByStatus(date, 'Intent')), backgroundColor: INTENT_COLOR, stack: 'volume', yAxisID: 'volume', order: 2 },
+            { type: 'line', label: 'Provider weighted price ($/v)', data: dates.map(date => priceBySide(date, 'Provider')), borderColor: PROVIDER_COLOR, backgroundColor: PROVIDER_COLOR, yAxisID: 'price', spanGaps: true, tension: 0.2, pointRadius: 4, order: 1 },
+            { type: 'line', label: 'Customer weighted price ($/v)', data: dates.map(date => priceBySide(date, 'Customer')), borderColor: CUSTOMER_COLOR, backgroundColor: CUSTOMER_COLOR, yAxisID: 'price', spanGaps: true, tension: 0.2, pointRadius: 4, order: 1 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 9 } },
+            tooltip: {
+              callbacks: {
+                label: context => context.dataset.yAxisID === 'price'
+                  ? ` ${context.dataset.label}: ${context.parsed.y === null ? 'No data' : currencyFormat.format(context.parsed.y)}`
+                  : ` ${context.dataset.label}: ${numberFormat.format(context.parsed.y)}`
+              }
+            }
+          },
+          scales: {
+            x: { stacked: true, title: { display: true, text: 'Date' } },
+            volume: { position: 'right', stacked: true, beginAtZero: true, title: { display: true, text: 'Volume (v)' }, grid: { drawOnChartArea: false } },
+            price: { position: 'left', beginAtZero: true, title: { display: true, text: 'Weighted price ($/v)' }, ticks: { callback: value => `$${value}` } }
+          }
+        }
+      });
+    }
+
+    function selectDataTab(showRaw) {
+      elements.rawView.classList.toggle('hidden', !showRaw);
+      elements.tableView.classList.toggle('hidden', showRaw);
+      elements.rawTabBtn.classList.toggle('active', showRaw);
+      elements.tableTabBtn.classList.toggle('active', !showRaw);
+      elements.rawTabBtn.setAttribute('aria-selected', String(showRaw));
+      elements.tableTabBtn.setAttribute('aria-selected', String(!showRaw));
+    }
+
+    function handleFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = event => loadCSVText(event.target.result, `“${file.name}”`);
+      reader.onerror = () => setStatus(`Could not read “${file.name}”. Please try again.`, true);
+      reader.readAsText(file);
+    }
+
+    elements.chooseFileBtn.addEventListener('click', event => {
+      event.stopPropagation();
+      elements.csvFileInput.click();
+    });
+    elements.dropZone.addEventListener('click', () => elements.csvFileInput.click());
+    elements.dropZone.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        elements.csvFileInput.click();
+      }
+    });
+    elements.csvFileInput.addEventListener('change', event => {
+      handleFile(event.target.files[0]);
+      event.target.value = '';
+    });
+    elements.dropZone.addEventListener('dragover', event => {
+      event.preventDefault();
+      elements.dropZone.classList.add('dragover');
+    });
+    elements.dropZone.addEventListener('dragleave', event => {
+      if (!elements.dropZone.contains(event.relatedTarget)) elements.dropZone.classList.remove('dragover');
+    });
+    elements.dropZone.addEventListener('drop', event => {
+      event.preventDefault();
+      elements.dropZone.classList.remove('dragover');
+      handleFile(event.dataTransfer.files[0]);
+    });
+    elements.downloadTemplateBtn.addEventListener('click', () => {
+      const blob = new Blob([sampleCSV], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'market_data_template.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    });
+    elements.resetSampleBtn.addEventListener('click', () => loadCSVText(sampleCSV, 'example data'));
+    elements.applyRawCsvBtn.addEventListener('click', () => {
+      loadCSVText(elements.rawCsvTextarea.value, 'edited CSV');
+      if (!elements.uploadStatus.classList.contains('error')) selectDataTab(false);
+    });
+    elements.tableTabBtn.addEventListener('click', () => selectDataTab(false));
+    elements.rawTabBtn.addEventListener('click', () => selectDataTab(true));
+    [elements.productFilter, elements.entityFilter, elements.statusFilter, elements.startDateFilter, elements.endDateFilter]
+      .forEach(control => control.addEventListener('change', renderAllCharts));
+    elements.clearFiltersBtn.addEventListener('click', clearFilters);
+    elements.prevMonthBtn.addEventListener('click', () => changeMonth(-1));
+    elements.nextMonthBtn.addEventListener('click', () => changeMonth(1));
+
+    if (typeof Chart !== 'undefined') {
+      Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      Chart.defaults.color = '#475569';
+    }
+    loadCSVText(sampleCSV, 'example data');
+  </script>
+</body>
+</html>
